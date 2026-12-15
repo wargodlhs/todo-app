@@ -24,7 +24,7 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-const state = { date: localDate(), tag: null, editingId: null };
+const state = { date: localDate(), tag: null, editingId: null, query: '', highlightId: null };
 
 async function api(method, url, body) {
   const res = await fetch(url, {
@@ -50,10 +50,75 @@ const showInfo = (message) => showMessage(message, 'info');
 
 async function refresh() {
   try {
-    await Promise.all([loadTags(), loadTodos()]);
+    await Promise.all([loadTags(), state.query ? loadResults() : loadTodos()]);
   } catch (e) {
     showError(e.message);
   }
+}
+
+// ---------- 검색 ----------
+// 검색어가 있으면 날짜 목록 대신 검색 결과를 보여 준다
+function setQuery(q) {
+  state.query = q.trim();
+  $('#results-section').hidden = !state.query;
+  $('#list-section').hidden = Boolean(state.query);
+  refresh();
+}
+
+let searchTimer;
+$('#search').addEventListener('input', (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => setQuery(e.target.value), 250); // 입력이 멈추면 검색
+});
+$('#search').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.target.value = ''; setQuery(''); }
+});
+
+function scheduleLabel(todo) {
+  return todo.type === 'daily'
+    ? `${todo.created_date.slice(5).replace('-', '/')}부터 매일`
+    : todo.due_date.replace(/-/g, '/');
+}
+
+async function loadResults() {
+  const query = new URLSearchParams({ q: state.query });
+  if (state.tag) query.set('tag', state.tag);
+  const results = await api('GET', `/api/search?${query}`);
+
+  $('#results-label').textContent = results.length
+    ? `'${state.query}' 검색 결과 ${results.length}개${results.length === 50 ? ' (최대 50개까지 표시)' : ''}`
+    : `'${state.query}'에 맞는 할 일이 없습니다.`;
+
+  const list = $('#results');
+  list.replaceChildren();
+  for (const todo of results) {
+    const badge = el('small', {
+      className: `badge static ${todo.type}`,
+      textContent: todo.type === 'daily' ? '매일' : '특정일',
+    });
+    const body = el('div', { className: 'body' }, [el('span', { textContent: todo.title })]);
+    if (todo.tags.length) {
+      body.append(el('div', { className: 'tags' },
+        todo.tags.map((t) => el('small', { className: 'tag', textContent: `#${t.name}` }))));
+    }
+    const when = el('small', { className: 'when', textContent: scheduleLabel(todo) });
+
+    // 결과를 누르면 그 할 일이 보이는 날짜로 이동한다 (매일 하는 일은 오늘)
+    const go = el('button', { type: 'button', className: 'result' }, [badge, body, when]);
+    go.setAttribute('aria-label', `${todo.title}, ${scheduleLabel(todo)}, 이 날짜로 이동`);
+    go.addEventListener('click', () => openResult(todo));
+
+    list.append(el('li', {}, [go]));
+  }
+}
+
+function openResult(todo) {
+  $('#search').value = '';
+  state.query = '';
+  $('#results-section').hidden = true;
+  $('#list-section').hidden = false;
+  state.highlightId = todo.id;
+  setViewDate(todo.type === 'daily' ? localDate() : todo.due_date);
 }
 
 // ---------- 날짜 이동 ----------
@@ -130,10 +195,22 @@ async function loadTodos() {
     list.append(todo.id === state.editingId ? renderEditor(todo) : renderItem(todo));
   }
   $('#empty').hidden = todos.length > 0;
+
+  // 검색 결과에서 넘어온 할 일은 잠깐 강조해서 보여 준다
+  if (state.highlightId) {
+    const target = list.querySelector(`li[data-id="${state.highlightId}"]`);
+    state.highlightId = null;
+    if (target) {
+      target.classList.add('highlight');
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      setTimeout(() => target.classList.remove('highlight'), 2000);
+    }
+  }
 }
 
 function renderItem(todo) {
   const li = el('li');
+  li.dataset.id = todo.id;
   li.classList.toggle('done', todo.done);
 
   const check = el('input', { type: 'checkbox', checked: todo.done });

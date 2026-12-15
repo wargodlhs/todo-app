@@ -185,7 +185,32 @@ button.small.danger:hover {
 .badge::after { content: " ⇄"; opacity: 0; transition: opacity .15s; }
 .badge:hover::after, .badge:focus-visible::after { opacity: .7; }
 
+.badge.static { pointer-events: none; } /* 검색 결과의 배지는 표시만 한다 */
+
 #empty { color: var(--text-3); text-align: center; font-size: 14px; }
+
+/* 검색 결과에서 넘어온 할 일: 잠깐 강조색 배경 */
+#list li { transition: background-color .6s; }
+#list li.highlight { background: var(--accent-soft); }
+
+/* ---------- 검색 ---------- */
+#search-box { margin: 4px 0 12px; }
+#search { width: 100%; padding: 8px 12px 8px 34px; font: inherit; font-size: 14px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius);
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a8a29e' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E") no-repeat 12px center;
+}
+#search:focus-visible { outline: none; border-color: var(--accent); }
+
+#results-label { margin: 0 0 6px; font-size: 13px; color: var(--text-2); }
+#results { list-style: none; margin: 0; padding: 0; }
+#results li { border-bottom: 1px solid var(--line); }
+.result {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 4px; text-align: left; background: none; border: none; border-radius: 0; color: var(--text-1);
+}
+.result:hover { background: var(--surface-sub); }
+.result .body { flex: 1; min-width: 0; }
+.result .when { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 
 /* ---------- 수정 모드 ---------- */
 #list li.editing { display: block; background: var(--surface-sub); border-radius: var(--radius); }

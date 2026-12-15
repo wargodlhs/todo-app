@@ -264,6 +264,39 @@ app.delete('/api/todos/:id', (req, res) => {
   res.status(204).end();
 });
 
+// ---------- 검색 API ----------
+
+// 모든 날짜에서 제목으로 찾는다. tag를 주면 그 태그가 붙은 것만.
+//   검색어는 SQL 문장에 이어 붙이지 않고 파라미터(?)로 넘긴다 → SQL 주입 방지
+//   LIKE의 특수문자(%, _)는 글자 그대로 찾도록 \로 감싼다
+app.get('/api/search', (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q.length < 1 || q.length > 50) return badRequest(res, '검색어는 1~50자로 입력해 주세요.');
+
+  let tag = null;
+  if (req.query.tag !== undefined && req.query.tag !== '') {
+    tag = parseId(req.query.tag);
+    if (!tag) return badRequest(res, '잘못된 태그 번호입니다.');
+  }
+
+  const pattern = '%' + q.replace(/[\\%_]/g, (ch) => '\\' + ch) + '%';
+
+  const rows = db.prepare(`
+    SELECT t.id, t.title, t.type, t.due_date, substr(t.created_at, 1, 10) AS created_date,
+           (SELECT json_group_array(json_object('id', g.id, 'name', g.name))
+            FROM todo_tags x JOIN tags g ON g.id = x.tag_id
+            WHERE x.todo_id = t.id) AS tags
+    FROM todos t
+    WHERE t.title LIKE :pattern ESCAPE '\\'
+      AND (:tag IS NULL OR EXISTS (SELECT 1 FROM todo_tags x
+                                   WHERE x.todo_id = t.id AND x.tag_id = :tag))
+    ORDER BY t.type = 'dated', t.due_date DESC, t.id DESC
+    LIMIT 50
+  `).all({ pattern, tag });
+
+  res.json(rows.map((r) => ({ ...r, tags: JSON.parse(r.tags) })));
+});
+
 // ---------- 태그 API ----------
 
 // 태그 목록과 각 태그가 붙은 할 일 개수

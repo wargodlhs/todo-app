@@ -31,10 +31,21 @@
     </form>
     <p id="message" role="status" aria-live="polite"></p>
 
+    <div id="search-box">
+      <input id="search" type="search" maxlength="50" placeholder="모든 날짜에서 제목 검색" autocomplete="off" aria-label="할 일 검색">
+    </div>
+
     <div id="tag-bar" aria-label="태그로 거르기"></div>
 
-    <ul id="list"></ul>
-    <p id="empty">이 날짜에 할 일이 없습니다.</p>
+    <section id="results-section" hidden>
+      <p id="results-label"></p>
+      <ul id="results"></ul>
+    </section>
+
+    <section id="list-section">
+      <ul id="list"></ul>
+      <p id="empty">이 날짜에 할 일이 없습니다.</p>
+    </section>
   </main>
   <script src="app.js"></script>
 </body>
