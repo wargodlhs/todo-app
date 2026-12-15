@@ -60,7 +60,38 @@ main {
 }
 
 h1 { margin: 0; font-size: 24px; }
-#view-label { margin: 8px 0 20px; color: var(--text-2); font-size: 14px; }
+#view-label { margin: 10px 0 2px; color: var(--text-1); font-size: 15px; font-weight: 600; }
+#summary { margin: 0 0 20px; color: var(--text-2); font-size: 13px; }
+
+/* ---------- 일주일 띠 ---------- */
+#week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 10px; }
+.day {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 6px 0; background: var(--surface); color: var(--text-2);
+  border: 1px solid transparent;
+}
+.day:hover { background: var(--surface-sub); }
+.day .dow { font-size: 11px; color: var(--text-3); }
+.day.weekend .dow { color: var(--text-2); }
+.day .dom { font-size: 15px; color: var(--text-1); }
+.day .count { font-size: 11px; min-height: 16px; color: var(--text-3); }
+/* 특정일 할 일이 있는 날: 숫자를 강조색으로 */
+.day.has .count { color: var(--accent); font-weight: 600; }
+/* 모두 완료한 날: 숫자를 흐리게 + 체크 */
+.day.all-done .count { color: var(--text-3); font-weight: 400; }
+.day.all-done .count::after { content: " ✓"; }
+/* 오늘: 날짜 숫자에 밑줄 */
+.day.today .dom { text-decoration: underline; text-underline-offset: 3px; }
+/* 보고 있는 날짜: 강조색 테두리와 배경 */
+.day.selected { background: var(--accent-soft); border-color: var(--accent-line); }
+.day.selected .dom { color: var(--accent-strong); font-weight: 600; }
+
+/* 안내 문구 속 바로가기 */
+button.link {
+  padding: 0; font-size: inherit; background: none; border: none; border-radius: 0;
+  color: var(--accent); text-decoration: underline; text-underline-offset: 2px;
+}
+button.link:hover { color: var(--accent-strong); }
 
 /* ---------- 입력칸 ---------- */
 input[type="text"], input[type="date"] {

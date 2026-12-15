@@ -40,19 +40,60 @@ async function api(method, url, body) {
 }
 
 // 안내 문구: 오류는 빨간색(error), 일반 안내는 중립색(info)으로 구분한다
-function showMessage(message, kind = 'info') {
+//   action을 주면 문구 뒤에 바로가기 버튼을 붙인다 ({ label, onClick })
+function showMessage(message, kind = 'info', action) {
   const box = $('#message');
   box.textContent = message || '';
   box.className = message ? kind : '';
+  if (message && action) {
+    const link = el('button', { type: 'button', className: 'link', textContent: action.label });
+    link.addEventListener('click', action.onClick);
+    box.append(' ', link);
+  }
 }
 const showError = (message) => showMessage(message, 'error');
-const showInfo = (message) => showMessage(message, 'info');
+const showInfo = (message, action) => showMessage(message, 'info', action);
 
 async function refresh() {
   try {
-    await Promise.all([loadTags(), state.query ? loadResults() : loadTodos()]);
+    await Promise.all([loadTags(), loadSummary(), state.query ? loadResults() : loadTodos()]);
   } catch (e) {
     showError(e.message);
+  }
+}
+
+// ---------- 개수 요약과 일주일 띠 ----------
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+async function loadSummary() {
+  const { day, week, allTodos } = await api('GET', `/api/summary?date=${state.date}`);
+
+  // A. 개수 요약 한 줄
+  $('#summary').textContent = day.total
+    ? `이 날짜 ${day.total}개 (완료 ${day.done}) / 전체 할 일 ${allTodos}개`
+    : `이 날짜 0개 / 전체 할 일 ${allTodos}개`;
+
+  // C. 일주일 띠: 숫자는 그날의 특정일 할 일 수 (매일 하는 일은 날마다 같아서 뺀다)
+  const today = localDate();
+  const strip = $('#week');
+  strip.replaceChildren();
+  for (const d of week) {
+    const dt = new Date(d.date + 'T00:00:00');
+    const allDone = d.dated > 0 && d.datedDone === d.dated;
+    const btn = el('button', { type: 'button', className: 'day' }, [
+      el('small', { className: 'dow', textContent: WEEKDAYS[dt.getDay()] }),
+      el('span', { className: 'dom', textContent: String(dt.getDate()) }),
+      el('small', { className: 'count', textContent: d.dated ? String(d.dated) : '·' }),
+    ]);
+    btn.classList.toggle('selected', d.date === state.date);
+    btn.classList.toggle('today', d.date === today);
+    btn.classList.toggle('has', d.dated > 0);
+    btn.classList.toggle('all-done', allDone);
+    btn.classList.toggle('weekend', dt.getDay() === 0 || dt.getDay() === 6);
+    btn.setAttribute('aria-label',
+      `${dt.getMonth() + 1}월 ${dt.getDate()}일 ${WEEKDAYS[dt.getDay()]}요일, 특정일 할 일 ${d.dated}개${allDone ? ', 모두 완료' : ''}`);
+    btn.addEventListener('click', () => setViewDate(d.date));
+    strip.append(btn);
   }
 }
 
@@ -333,7 +374,7 @@ async function toggleType(todo) {
   } catch (e) {
     showError(e.message);
   }
-  await loadTodos();
+  await refresh();
 }
 
 async function toggleDone(id, done) {
@@ -343,7 +384,7 @@ async function toggleDone(id, done) {
   } catch (e) {
     showError(e.message);
   }
-  await loadTodos();
+  await refresh();
 }
 
 async function removeTodo(todo) {
@@ -382,7 +423,7 @@ $('#add-form').addEventListener('submit', async (e) => {
   if (type === 'dated' && !dueDate) return showError('날짜를 골라 주세요.');
 
   try {
-    await api('POST', '/api/todos', {
+    const { id } = await api('POST', '/api/todos', {
       title,
       type,
       due_date: type === 'dated' ? dueDate : undefined,
@@ -390,7 +431,22 @@ $('#add-form').addEventListener('submit', async (e) => {
     });
     input.value = '';
     $('#tags').value = '';
-    showError();
+
+    // B. 보고 있는 날짜에 안 보이는 곳에 추가했으면 알려 주고, 바로 갈 수 있게 한다
+    const today = localDate();
+    const target = type === 'dated' ? dueDate : today;
+    const visibleHere = type === 'dated' ? dueDate === state.date : today <= state.date;
+    if (visibleHere) {
+      showMessage('');
+    } else {
+      const where = type === 'dated'
+        ? `${dueDate.slice(5).replace('-', '/')}에`
+        : `매일 하는 일로(오늘부터 보임)`;
+      showInfo(`'${title}'을(를) ${where} 추가했습니다.`, {
+        label: '그 날짜로 이동',
+        onClick: () => { state.highlightId = id; setViewDate(target); },
+      });
+    }
   } catch (err) {
     showError(err.message);
   }

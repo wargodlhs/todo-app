@@ -264,6 +264,41 @@ app.delete('/api/todos/:id', (req, res) => {
   res.status(204).end();
 });
 
+// ---------- 개수 요약 API ----------
+
+// 보고 있는 날짜를 가운데에 둔 7일 동안의 날짜별 개수와 전체 할 일 개수
+//   total : 그날 보이는 할 일 수 (매일 + 특정일)
+//   done  : 그중 완료한 수
+//   dated : 그날의 특정일 할 일 수 (일주일 띠에 표시)
+app.get('/api/summary', (req, res) => {
+  const date = req.query.date ?? localDate();
+  if (!isValidDate(date)) return badRequest(res, '날짜 형식이 올바르지 않습니다.');
+
+  const dayStmt = db.prepare(`
+    SELECT COUNT(*) AS total,
+           COALESCE(SUM(EXISTS (SELECT 1 FROM completions c
+                                WHERE c.todo_id = t.id AND c.done_date = :d)), 0) AS done,
+           COALESCE(SUM(t.type = 'dated'), 0) AS dated,
+           COALESCE(SUM(t.type = 'dated' AND EXISTS (SELECT 1 FROM completions c
+                                WHERE c.todo_id = t.id AND c.done_date = :d)), 0) AS datedDone
+    FROM todos t
+    WHERE (t.type = 'dated' AND t.due_date = :d)
+       OR (t.type = 'daily' AND substr(t.created_at, 1, 10) <= :d)
+  `);
+
+  const base = new Date(date + 'T00:00:00');
+  const week = [];
+  for (let i = -3; i <= 3; i += 1) {
+    const d = new Date(base);
+    d.setDate(base.getDate() + i);
+    const day = localDate(d);
+    week.push({ date: day, ...dayStmt.get({ d: day }) });
+  }
+
+  const allTodos = db.prepare('SELECT COUNT(*) AS n FROM todos').get().n;
+  res.json({ day: week[3], week, allTodos });
+});
+
 // ---------- 검색 API ----------
 
 // 모든 날짜에서 제목으로 찾는다. tag를 주면 그 태그가 붙은 것만.
