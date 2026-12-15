@@ -39,9 +39,14 @@ async function api(method, url, body) {
   return res.status === 204 ? null : res.json();
 }
 
-function showError(message) {
-  $('#error').textContent = message || '';
+// 안내 문구: 오류는 빨간색(error), 일반 안내는 중립색(info)으로 구분한다
+function showMessage(message, kind = 'info') {
+  const box = $('#message');
+  box.textContent = message || '';
+  box.className = message ? kind : '';
 }
+const showError = (message) => showMessage(message, 'error');
+const showInfo = (message) => showMessage(message, 'info');
 
 async function refresh() {
   try {
@@ -55,6 +60,7 @@ async function refresh() {
 function setViewDate(date) {
   state.date = date;
   state.editingId = null;
+  showMessage(''); // 다른 날짜로 가면 이전 안내 문구는 지운다
   $('#view-date').value = date;
   $('#due-date').value = date; // 새 특정일 할 일의 기본 날짜 = 보고 있는 날짜
 
@@ -133,10 +139,16 @@ function renderItem(todo) {
   const check = el('input', { type: 'checkbox', checked: todo.done });
   check.addEventListener('change', () => toggleDone(todo.id, check.checked));
 
-  const badge = el('small', {
+  // 종류 배지는 버튼: 누르면 매일 ↔ 특정일로 바뀐다
+  const nextLabel = todo.type === 'daily' ? '특정일' : '매일';
+  const badge = el('button', {
+    type: 'button',
     className: `badge ${todo.type}`,
     textContent: todo.type === 'daily' ? '매일' : '특정일',
+    title: `누르면 ${nextLabel}(으)로 바뀝니다`,
   });
+  badge.setAttribute('aria-label', `${badge.textContent}, 누르면 ${nextLabel}(으)로 바뀝니다`);
+  badge.addEventListener('click', () => toggleType(todo));
 
   // textContent라서 입력한 HTML이 실행되지 않는다
   const body = el('div', { className: 'body' }, [el('span', { textContent: todo.title })]);
@@ -148,7 +160,7 @@ function renderItem(todo) {
   const edit = el('button', { className: 'small', textContent: '수정' });
   edit.addEventListener('click', () => { state.editingId = todo.id; loadTodos(); });
 
-  const del = el('button', { className: 'small', textContent: '삭제' });
+  const del = el('button', { className: 'small danger', textContent: '삭제' });
   del.addEventListener('click', () => removeTodo(todo));
 
   li.append(check, badge, body, edit, del);
@@ -200,7 +212,7 @@ function renderEditor(todo) {
         title: title.value, type, due_date: dueDate ?? undefined, tags: parseTags(tags.value),
       });
       state.editingId = null;
-      showError(result.removedCompletions
+      showInfo(result.removedCompletions
         ? `저장했습니다. 맞지 않는 완료 기록 ${result.removedCompletions}개를 지웠습니다.` : '');
     } catch (err) {
       showError(err.message);
@@ -211,6 +223,40 @@ function renderEditor(todo) {
   const li = el('li', { className: 'editing' }, [form]);
   setTimeout(() => title.focus());
   return li;
+}
+
+// 배지 클릭으로 종류 전환
+//   매일 → 특정일: 지금 보고 있는 날짜로 잡는다
+//   특정일 → 매일: 날짜를 비운다
+//   지워질 완료 기록이 있을 때만 먼저 묻는다
+async function toggleType(todo) {
+  const type = todo.type === 'daily' ? 'dated' : 'daily';
+  const dueDate = type === 'dated' ? state.date : null;
+  const query = new URLSearchParams({ type });
+  if (dueDate) query.set('due_date', dueDate);
+
+  try {
+    const { removeCount } = await api('GET', `/api/todos/${todo.id}/schedule-preview?${query}`);
+    const label = type === 'daily' ? '매일' : `특정일(${dueDate})`;
+    if (removeCount > 0 && !confirm(`'${todo.title}'을(를) ${label}(으)로 바꾸면 완료 기록 ${removeCount}개가 지워집니다. 바꿀까요?`)) {
+      return;
+    }
+
+    const result = await api('PATCH', `/api/todos/${todo.id}/schedule`, {
+      type, due_date: dueDate ?? undefined,
+    });
+
+    const notes = [`'${todo.title}'을(를) ${label}(으)로 바꿨습니다.`];
+    if (result.removedCompletions) notes.push(`완료 기록 ${result.removedCompletions}개를 지웠습니다.`);
+    // 매일 하는 일은 만든 날부터 보이므로, 그 이전 날짜 화면에서는 사라진다
+    if (type === 'daily' && state.date < result.createdDate) {
+      notes.push(`매일 하는 일은 만든 날(${result.createdDate})부터 보입니다.`);
+    }
+    showInfo(notes.join(' '));
+  } catch (e) {
+    showError(e.message);
+  }
+  await loadTodos();
 }
 
 async function toggleDone(id, done) {

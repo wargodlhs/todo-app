@@ -42,15 +42,8 @@ function validateTodoInput(body) {
     throw new ValidationError('할 일은 1~200자로 입력해 주세요.');
   }
 
-  const { type } = body;
-  if (type !== 'daily' && type !== 'dated') {
-    throw new ValidationError('종류는 매일 또는 특정일 중에서 골라 주세요.');
-  }
   // 특정일 할 일은 날짜가 꼭 있어야 하고, 매일 하는 일은 날짜를 저장하지 않는다
-  const dueDate = type === 'dated' ? body.due_date : null;
-  if (type === 'dated' && !isValidDate(dueDate)) {
-    throw new ValidationError('특정일 할 일은 날짜를 골라 주세요.');
-  }
+  const { type, dueDate } = validateSchedule(body);
 
   const rawTags = body.tags ?? [];
   if (!Array.isArray(rawTags) || rawTags.some((t) => typeof t !== 'string')) {
@@ -74,6 +67,45 @@ function transaction(fn) {
     db.exec('ROLLBACK');
     throw err;
   }
+}
+
+// 종류와 날짜가 바뀔 때 새 규칙에 맞지 않아 지워질 완료 기록의 조건
+//   특정일이면: 새 날짜(due_date)가 아닌 기록
+//   매일이면: 만든 날 이전이거나 오늘 이후인 기록
+// 미리 세기(COUNT)와 실제 지우기(DELETE)가 같은 조건을 쓰도록 한 곳에 둔다
+function staleCompletionsWhere(todo, type, dueDate) {
+  return type === 'dated'
+    ? { sql: 'todo_id = ? AND done_date <> ?', params: [todo.id, dueDate] }
+    : { sql: 'todo_id = ? AND (done_date < ? OR done_date > ?)', params: [todo.id, todo.created_date, localDate()] };
+}
+
+function countStaleCompletions(todo, type, dueDate) {
+  const w = staleCompletionsWhere(todo, type, dueDate);
+  return db.prepare(`SELECT COUNT(*) AS n FROM completions WHERE ${w.sql}`).get(...w.params).n;
+}
+
+function deleteStaleCompletions(todo, type, dueDate) {
+  const w = staleCompletionsWhere(todo, type, dueDate);
+  return Number(db.prepare(`DELETE FROM completions WHERE ${w.sql}`).run(...w.params).changes);
+}
+
+// 종류(type)와 날짜(due_date)만 검증한다
+function validateSchedule(body) {
+  const { type } = body ?? {};
+  if (type !== 'daily' && type !== 'dated') {
+    throw new ValidationError('종류는 매일 또는 특정일 중에서 골라 주세요.');
+  }
+  const dueDate = type === 'dated' ? body.due_date : null;
+  if (type === 'dated' && !isValidDate(dueDate)) {
+    throw new ValidationError('특정일 할 일은 날짜를 골라 주세요.');
+  }
+  return { type, dueDate };
+}
+
+function findTodo(id) {
+  return db.prepare(
+    'SELECT id, type, due_date, substr(created_at, 1, 10) AS created_date FROM todos WHERE id = ?'
+  ).get(id);
 }
 
 // 할 일에 붙은 태그를 주어진 이름 목록으로 바꾼다 (없는 태그는 새로 만든다)
@@ -105,7 +137,7 @@ app.get('/api/todos', (req, res) => {
   }
 
   const rows = db.prepare(`
-    SELECT t.id, t.title, t.type, t.due_date,
+    SELECT t.id, t.title, t.type, t.due_date, substr(t.created_at, 1, 10) AS created_date,
            EXISTS (SELECT 1 FROM completions c
                    WHERE c.todo_id = t.id AND c.done_date = :date) AS done,
            (SELECT json_group_array(json_object('id', g.id, 'name', g.name))
@@ -144,9 +176,7 @@ app.put('/api/todos/:id', (req, res) => {
   if (!id) return badRequest(res, '잘못된 할 일 번호입니다.');
   const input = validateTodoInput(req.body);
 
-  const todo = db.prepare(
-    'SELECT id, substr(created_at, 1, 10) AS created_date FROM todos WHERE id = ?'
-  ).get(id);
+  const todo = findTodo(id);
   if (!todo) return res.status(404).json({ error: '할 일을 찾을 수 없습니다.' });
 
   const removed = transaction(() => {
@@ -157,19 +187,44 @@ app.put('/api/todos/:id', (req, res) => {
     `).run(input.title, input.type, input.dueDate, id);
 
     // 바뀐 종류와 날짜의 규칙에 맞지 않는 완료 기록은 지운다
-    //   특정일로 바꾸면: 새 날짜의 기록만 남긴다
-    //   매일로 바꾸면: 만든 날부터 오늘까지의 기록만 남긴다
-    const result = input.type === 'dated'
-      ? db.prepare('DELETE FROM completions WHERE todo_id = ? AND done_date <> ?')
-          .run(id, input.dueDate)
-      : db.prepare('DELETE FROM completions WHERE todo_id = ? AND (done_date < ? OR done_date > ?)')
-          .run(id, todo.created_date, localDate());
-
+    const changes = deleteStaleCompletions(todo, input.type, input.dueDate);
     replaceTags(id, input.tags);
-    return result.changes;
+    return changes;
   });
 
-  res.json({ removedCompletions: Number(removed) });
+  res.json({ removedCompletions: removed });
+});
+
+// 종류 전환 미리 보기: 바꾸면 완료 기록이 몇 개 지워지는지 센다 (아무것도 바꾸지 않음)
+app.get('/api/todos/:id/schedule-preview', (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return badRequest(res, '잘못된 할 일 번호입니다.');
+  const { type, dueDate } = validateSchedule(req.query);
+
+  const todo = findTodo(id);
+  if (!todo) return res.status(404).json({ error: '할 일을 찾을 수 없습니다.' });
+
+  res.json({ removeCount: countStaleCompletions(todo, type, dueDate) });
+});
+
+// 종류 전환: 제목과 태그는 건드리지 않고 종류와 날짜만 바꾼다
+app.patch('/api/todos/:id/schedule', (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return badRequest(res, '잘못된 할 일 번호입니다.');
+  const { type, dueDate } = validateSchedule(req.body);
+
+  const todo = findTodo(id);
+  if (!todo) return res.status(404).json({ error: '할 일을 찾을 수 없습니다.' });
+
+  const removed = transaction(() => {
+    db.prepare(`
+      UPDATE todos SET type = ?, due_date = ?, updated_at = datetime('now', 'localtime')
+      WHERE id = ?
+    `).run(type, dueDate, id);
+    return deleteStaleCompletions(todo, type, dueDate);
+  });
+
+  res.json({ removedCompletions: removed, createdDate: todo.created_date });
 });
 
 // 완료 표시(Update): 그 날짜의 완료 기록을 넣거나 뺀다
@@ -180,9 +235,7 @@ app.put('/api/todos/:id/done', (req, res) => {
   if (!isValidDate(date)) return badRequest(res, '날짜 형식이 올바르지 않습니다.');
   if (typeof done !== 'boolean') return badRequest(res, '완료 여부가 올바르지 않습니다.');
 
-  const todo = db.prepare(
-    'SELECT id, type, due_date, substr(created_at, 1, 10) AS created_date FROM todos WHERE id = ?'
-  ).get(id);
+  const todo = findTodo(id);
   if (!todo) return res.status(404).json({ error: '할 일을 찾을 수 없습니다.' });
 
   // 완료 기록은 그 할 일이 보이는 날짜에만 남길 수 있다

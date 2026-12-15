@@ -1,91 +1,194 @@
+/* =========================================================
+   색 체계 (위계 순서)
+   1. 주요 행동  : 진한 단색 버튼 (추가, 저장) - 영역마다 하나
+   2. 선택, 초점 : 강조색 인디고 (선택된 태그, 체크박스, 포커스)
+   3. 보조 행동  : 테두리만 있는 중립 버튼 (날짜 이동, 수정, 취소)
+   4. 분류 정보  : 매일 = 청록, 특정일 = 중립 회색
+   5. 위험 행동  : 빨강은 삭제에 마우스를 올렸을 때와 오류에만
+   ========================================================= */
+:root {
+  /* 중립 */
+  --text-1: #1c1917;      /* 제목, 본문 */
+  --text-2: #57534e;      /* 보조 글자 */
+  --text-3: #a8a29e;      /* 흐린 글자, 완료된 할 일 */
+  --line-strong: #d6d3d1; /* 입력칸 테두리 */
+  --line: #e7e5e4;        /* 구분선, 버튼 테두리 */
+  --surface-sub: #f5f5f4; /* 페이지 배경, 보조 버튼 배경 */
+  --surface: #ffffff;     /* 카드 */
+
+  /* 1. 주요 행동 */
+  --primary: #1c1917;
+  --primary-hover: #44403c;
+  --on-primary: #ffffff;
+
+  /* 2. 선택, 초점 */
+  --accent: #4f46e5;
+  --accent-strong: #3730a3;
+  --accent-soft: #eef2ff;
+  --accent-line: #c7d2fe;
+
+  /* 4. 분류 정보: 매일 */
+  --daily: #0f766e;
+  --daily-soft: #f0fdfa;
+  --daily-line: #99f6e4;
+
+  /* 5. 위험 */
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --danger-line: #fecaca;
+
+  --radius: 8px;
+}
+
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
   font-family: system-ui, "Malgun Gothic", sans-serif;
-  background: #f5f5f4;
-  color: #1c1917;
+  background: var(--surface-sub);
+  color: var(--text-1);
+  accent-color: var(--accent); /* 체크박스, 라디오 */
 }
 
 main {
   max-width: 560px;
   margin: 40px auto;
   padding: 24px;
-  background: #fff;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  border: 1px solid #e7e5e4;
 }
 
 h1 { margin: 0; font-size: 24px; }
-header p { margin: 4px 0 20px; color: #78716c; }
+#view-label { margin: 8px 0 20px; color: var(--text-2); font-size: 14px; }
 
-#add-form { display: flex; gap: 8px; }
-#add-form input {
-  flex: 1;
-  padding: 10px 12px;
-  font-size: 15px;
-  border: 1px solid #d6d3d1;
-  border-radius: 8px;
+/* ---------- 입력칸 ---------- */
+input[type="text"], input[type="date"] {
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text-1);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
 }
+#title { font-size: 15px; padding: 10px 12px; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input:focus-visible { outline-offset: 0; border-color: var(--accent); }
+
+/* ---------- 버튼 위계 ---------- */
 button {
-  padding: 10px 16px;
-  font-size: 15px;
-  border: none;
-  border-radius: 8px;
-  background: #292524;
-  color: #fff;
+  font: inherit;
   cursor: pointer;
+  border-radius: var(--radius);
 }
 
-#error { min-height: 20px; margin: 6px 0; color: #b91c1c; font-size: 14px; }
+/* 1. 주요 행동 */
+button[type="submit"] {
+  padding: 9px 18px;
+  font-size: 14px;
+  border: none;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+button[type="submit"]:hover { background: var(--primary-hover); }
 
+/* 3. 보조 행동 */
+button.ghost, button.small {
+  background: var(--surface);
+  color: var(--text-2);
+  border: 1px solid var(--line);
+}
+button.ghost { padding: 6px 10px; font-size: 14px; }
+button.small { padding: 4px 10px; font-size: 13px; }
+button.ghost:hover, button.small:hover { background: var(--surface-sub); color: var(--text-1); }
+
+/* 5. 위험 행동: 평소엔 조용하게, 마우스를 올렸을 때만 빨강 */
+button.small.danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--danger-line);
+}
+
+/* ---------- 날짜 이동 ---------- */
+#date-nav { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+
+/* ---------- 추가 폼 ---------- */
+#add-form { display: flex; flex-direction: column; gap: 8px; }
+.add-options { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.add-options label { display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--text-2); }
+.add-options button[type="submit"] { margin-left: auto; }
+
+/* ---------- 안내 문구 ---------- */
+#message { min-height: 20px; margin: 8px 0; font-size: 14px; }
+#message.info { color: var(--text-2); }
+#message.error { color: var(--danger); }
+
+/* ---------- 태그 막대 ---------- */
+#tag-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chip {
+  padding: 4px 12px;
+  font-size: 13px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  border: 1px solid var(--line);
+}
+.chip:hover { background: var(--surface-sub); }
+.chip.active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+}
+.chip.danger { color: var(--danger); border-color: var(--danger-line); }
+.chip.danger:hover { background: var(--danger-soft); }
+
+/* ---------- 목록 ---------- */
 #list { list-style: none; margin: 0; padding: 0; }
 #list li {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 4px;
-  border-bottom: 1px solid #f0efee;
+  border-bottom: 1px solid var(--line);
 }
-#list li span { flex: 1; word-break: break-all; }
-#list li.done span { color: #a8a29e; text-decoration: line-through; }
-#list input[type="checkbox"] { width: 18px; height: 18px; }
-#list .delete { padding: 4px 10px; font-size: 13px; background: #e7e5e4; color: #44403c; }
-
-#empty { color: #a8a29e; text-align: center; }
-
-#date-nav { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
-#date-nav input { padding: 6px 8px; font-size: 14px; border: 1px solid #d6d3d1; border-radius: 8px; }
-button.ghost { padding: 6px 10px; font-size: 14px; background: #f5f5f4; color: #44403c; border: 1px solid #e7e5e4; }
-
-#add-form { flex-direction: column; }
-.add-options { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.add-options label { font-size: 14px; display: flex; align-items: center; gap: 4px; }
-.add-options input[type="date"] { padding: 6px 8px; font-size: 14px; border: 1px solid #d6d3d1; border-radius: 8px; }
-.add-options button { margin-left: auto; }
-
-.badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
-.badge.daily { background: #e0f2fe; color: #075985; }
-.badge.dated { background: #f5f5f4; color: #57534e; }
-
-#add-form > input, .editor input[type="text"] {
-  padding: 8px 12px; font-size: 14px; border: 1px solid #d6d3d1; border-radius: 8px;
-}
+#list input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
 
 #list li .body { flex: 1; min-width: 0; }
 #list li .body span { word-break: break-all; }
-#list li.done .body span { color: #a8a29e; text-decoration: line-through; }
-.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-.tag { font-size: 12px; color: #7c3aed; }
+#list li.done .body span { color: var(--text-3); text-decoration: line-through; }
 
-button.small { padding: 4px 10px; font-size: 13px; background: #e7e5e4; color: #44403c; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.tag { font-size: 12px; color: var(--text-2); }
+#list li.done .tag { color: var(--text-3); }
 
-#tag-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.chip { padding: 4px 10px; font-size: 13px; border-radius: 999px; background: #f5f5f4; color: #44403c; border: 1px solid #e7e5e4; }
-.chip.active { background: #ede9fe; color: #5b21b6; border-color: #c4b5fd; }
-.chip.danger { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+/* 4. 분류 배지: 누르면 매일 ↔ 특정일로 바뀌는 버튼 */
+.badge {
+  padding: 2px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-sub);
+  color: var(--text-2);
+}
+.badge.daily {
+  background: var(--daily-soft);
+  color: var(--daily);
+  border-color: var(--daily-line);
+}
+.badge:hover { border-style: dashed; }
+.badge::after { content: " ⇄"; opacity: 0; transition: opacity .15s; }
+.badge:hover::after, .badge:focus-visible::after { opacity: .7; }
 
-#list li.editing { display: block; background: #fafaf9; }
+#empty { color: var(--text-3); text-align: center; font-size: 14px; }
+
+/* ---------- 수정 모드 ---------- */
+#list li.editing { display: block; background: var(--surface-sub); border-radius: var(--radius); }
 .editor { display: flex; flex-direction: column; gap: 8px; }
 .editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
