@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>일과 Todo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>일과 Todo</h1>
+      <p id="today"></p>
+    </header>
+
+    <form id="add-form">
+      <input id="title" type="text" maxlength="200" placeholder="할 일을 입력하세요" autocomplete="off" required>
+      <button type="submit">추가</button>
+    </form>
+    <p id="error" role="alert"></p>
+
+    <ul id="list"></ul>
+    <p id="empty">할 일이 없습니다.</p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
