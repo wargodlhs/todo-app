@@ -32,6 +32,10 @@ async function api(method, url, body) {
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (res.status === 401 && !url.startsWith('/api/auth/')) {
+    showAuth(); // 세션이 끝났으면 로그인 화면으로
+    throw new Error('로그인이 필요합니다.');
+  }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || '요청에 실패했습니다.');
@@ -553,6 +557,59 @@ $('#notify-form').addEventListener('submit', async (e) => {
   }
 });
 
-loadNotifySettings().catch((e) => showError(e.message));
+// ---------- 로그인 ----------
+function showAuth() {
+  $('#app').hidden = true;
+  $('#auth').hidden = false;
+  $('#auth-email').focus();
+}
 
-setViewDate(state.date);
+function showApp(email) {
+  $('#auth').hidden = true;
+  $('#app').hidden = false;
+  $('#account-email').textContent = email;
+  loadNotifySettings().catch((e) => showError(e.message));
+  setViewDate(localDate());
+}
+
+function migratedMessage(migrated) {
+  if (!migrated) return '';
+  if (migrated.error) return '로컬 데이터를 옮기지 못했습니다. 서버 로그를 확인해 주세요.';
+  return `내 컴퓨터(todo.db)의 할 일 ${migrated.todos}개와 완료 기록 ${migrated.completions}개를 이 계정으로 옮겼습니다.`;
+}
+
+async function submitAuth(kind) {
+  const email = $('#auth-email').value.trim();
+  const password = $('#auth-password').value;
+  const box = $('#auth-message');
+  if (!email || password.length < 8) {
+    box.textContent = '이메일과 8자 이상의 비밀번호를 입력해 주세요.';
+    return;
+  }
+  try {
+    const res = await api('POST', `/api/auth/${kind}`, { email, password });
+    if (res?.needsConfirm) {
+      box.textContent = res.message;
+      return;
+    }
+    box.textContent = '';
+    $('#auth-password').value = '';
+    showApp(res.email);
+    const note = migratedMessage(res.migrated);
+    if (note) showInfo(note);
+  } catch (e) {
+    box.textContent = e.message;
+  }
+}
+
+$('#auth-form').addEventListener('submit', (e) => { e.preventDefault(); submitAuth('login'); });
+$('#signup').addEventListener('click', () => submitAuth('signup'));
+$('#logout').addEventListener('click', async () => {
+  await api('POST', '/api/auth/logout').catch(() => {});
+  showAuth();
+});
+
+// 처음 열 때: 로그인되어 있으면 앱, 아니면 로그인 화면
+api('GET', '/api/auth/me')
+  .then((me) => showApp(me.email))
+  .catch(() => showAuth());

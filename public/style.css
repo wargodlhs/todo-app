@@ -248,6 +248,23 @@ button.small.danger:hover {
 .editor { display: flex; flex-direction: column; gap: 8px; }
 .editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* ---------- 로그인 ---------- */
+#auth { max-width: 400px; }
+.auth-hint { margin: 6px 0 20px; color: var(--text-2); font-size: 14px; }
+#auth-form { display: flex; flex-direction: column; gap: 12px; }
+#auth-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); }
+#auth-form input {
+  padding: 10px 12px; font: inherit; font-size: 15px; color: var(--text-1);
+  border: 1px solid var(--line-strong); border-radius: var(--radius);
+}
+#auth-message { min-height: 20px; margin: 0; font-size: 14px; color: var(--danger); }
+.auth-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.account { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); min-width: 0; }
+#account-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+button.small-text { padding: 4px 10px; font-size: 13px; }
+
 /* ---------- 알림 설정 ---------- */
 #notify { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; }
 #notify summary { cursor: pointer; color: var(--text-2); }

@@ -7,9 +7,29 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
+  <main id="auth" hidden>
+    <h1>일과 Todo</h1>
+    <p class="auth-hint">로그인하면 내 할 일만 보입니다.</p>
+    <form id="auth-form">
+      <label>이메일 <input id="auth-email" type="email" autocomplete="email" required></label>
+      <label>비밀번호 <input id="auth-password" type="password" autocomplete="current-password" minlength="8" maxlength="72" required></label>
+      <p id="auth-message" role="alert"></p>
+      <div class="auth-actions">
+        <button type="button" id="signup" class="ghost">가입</button>
+        <button type="submit">로그인</button>
+      </div>
+    </form>
+  </main>
+
+  <main id="app" hidden>
     <header>
-      <h1>일과 Todo</h1>
+      <div class="title-row">
+        <h1>일과 Todo</h1>
+        <div class="account">
+          <span id="account-email"></span>
+          <button type="button" id="logout" class="ghost small-text">로그아웃</button>
+        </div>
+      </div>
       <nav id="date-nav" aria-label="날짜 이동">
         <button type="button" id="prev-day" class="ghost" aria-label="전날">◀</button>
         <input type="date" id="view-date" aria-label="볼 날짜">
@@ -46,7 +66,7 @@
 
     <section id="list-section">
       <ul id="list"></ul>
-      <p id="empty">이 날짜에 할 일이 없습니다.</p>
+      <p id="empty" hidden>이 날짜에 할 일이 없습니다.</p>
     </section>
 
     <details id="notify">

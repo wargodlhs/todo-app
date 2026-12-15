@@ -12,3 +12,6 @@ node_modules/
 
 # 개인 인수인계 메모 (로컬 경로가 들어 있음)
 HANDOFF.md
+
+# 로컬 데이터를 Supabase로 옮긴 기록 (계정 id가 들어 있음)
+.migrated.json
