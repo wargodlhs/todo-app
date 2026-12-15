@@ -1,6 +1,15 @@
 // 백엔드: 화면의 요청을 받아 검증하고, DB에 읽고 쓰고, 결과를 응답한다.
 const path = require('node:path');
+
+// .env의 비밀값(푸시 키)을 process.env로 읽는다. 키는 코드에 적지 않는다.
+try {
+  process.loadEnvFile(path.join(__dirname, '.env'));
+} catch {
+  console.warn('.env 파일이 없습니다. 푸시 알림은 꺼진 상태로 실행합니다. (.env.example 참고)');
+}
+
 const express = require('express');
+const webpush = require('web-push');
 const db = require('./db');
 
 const app = express();
@@ -270,21 +279,21 @@ app.delete('/api/todos/:id', (req, res) => {
 //   total : 그날 보이는 할 일 수 (매일 + 특정일)
 //   done  : 그중 완료한 수
 //   dated : 그날의 특정일 할 일 수 (일주일 띠에 표시)
+const dayStmt = db.prepare(`
+  SELECT COUNT(*) AS total,
+         COALESCE(SUM(EXISTS (SELECT 1 FROM completions c
+                              WHERE c.todo_id = t.id AND c.done_date = :d)), 0) AS done,
+         COALESCE(SUM(t.type = 'dated'), 0) AS dated,
+         COALESCE(SUM(t.type = 'dated' AND EXISTS (SELECT 1 FROM completions c
+                              WHERE c.todo_id = t.id AND c.done_date = :d)), 0) AS datedDone
+  FROM todos t
+  WHERE (t.type = 'dated' AND t.due_date = :d)
+     OR (t.type = 'daily' AND substr(t.created_at, 1, 10) <= :d)
+`);
+
 app.get('/api/summary', (req, res) => {
   const date = req.query.date ?? localDate();
   if (!isValidDate(date)) return badRequest(res, '날짜 형식이 올바르지 않습니다.');
-
-  const dayStmt = db.prepare(`
-    SELECT COUNT(*) AS total,
-           COALESCE(SUM(EXISTS (SELECT 1 FROM completions c
-                                WHERE c.todo_id = t.id AND c.done_date = :d)), 0) AS done,
-           COALESCE(SUM(t.type = 'dated'), 0) AS dated,
-           COALESCE(SUM(t.type = 'dated' AND EXISTS (SELECT 1 FROM completions c
-                                WHERE c.todo_id = t.id AND c.done_date = :d)), 0) AS datedDone
-    FROM todos t
-    WHERE (t.type = 'dated' AND t.due_date = :d)
-       OR (t.type = 'daily' AND substr(t.created_at, 1, 10) <= :d)
-  `);
 
   const base = new Date(date + 'T00:00:00');
   const week = [];
@@ -354,6 +363,163 @@ app.delete('/api/tags/:id', (req, res) => {
   if (result.changes === 0) return res.status(404).json({ error: '태그를 찾을 수 없습니다.' });
   res.status(204).end();
 });
+
+// ---------- 푸시 알림 ----------
+const pushReady = Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
+if (pushReady) {
+  webpush.setVapidDetails(
+    process.env.VAPID_SUBJECT || 'mailto:todo-app@example.com',
+    process.env.VAPID_PUBLIC_KEY,
+    process.env.VAPID_PRIVATE_KEY,
+  );
+}
+
+function requirePush(req, res, next) {
+  if (!pushReady) return res.status(503).json({ error: '푸시 키가 없습니다. .env를 설정해 주세요.' });
+  next();
+}
+
+// 브라우저가 구독할 때 쓰는 공개 키 (비밀 키는 절대 보내지 않는다)
+app.get('/api/push/public-key', requirePush, (req, res) => {
+  res.json({ publicKey: process.env.VAPID_PUBLIC_KEY });
+});
+
+function validateSubscription(body) {
+  const endpoint = body?.endpoint;
+  const p256dh = body?.keys?.p256dh;
+  const auth = body?.keys?.auth;
+  const b64url = /^[A-Za-z0-9_-]+={0,2}$/;
+  let url;
+  try { url = new URL(endpoint); } catch { url = null; }
+  if (!url || url.protocol !== 'https:' || endpoint.length > 1000) {
+    throw new ValidationError('구독 정보가 올바르지 않습니다.');
+  }
+  if (typeof p256dh !== 'string' || typeof auth !== 'string'
+      || !b64url.test(p256dh) || !b64url.test(auth) || p256dh.length > 200 || auth.length > 100) {
+    throw new ValidationError('구독 정보가 올바르지 않습니다.');
+  }
+  return { endpoint, p256dh, auth };
+}
+
+// 이 브라우저를 알림 받을 곳으로 등록 (같은 브라우저는 한 번만)
+app.post('/api/push/subscribe', requirePush, (req, res) => {
+  const sub = validateSubscription(req.body);
+  db.prepare(`
+    INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES (?, ?, ?)
+    ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth
+  `).run(sub.endpoint, sub.p256dh, sub.auth);
+  res.status(201).json({ ok: true });
+});
+
+// 이 브라우저의 알림 등록 해제
+app.delete('/api/push/subscribe', (req, res) => {
+  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint : '';
+  db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint);
+  res.status(204).end();
+});
+
+// 알림 설정 보기, 바꾸기
+const settingsStmt = db.prepare(
+  'SELECT enabled, start_time, interval_minutes FROM notification_settings WHERE id = 1'
+);
+
+app.get('/api/notification-settings', (req, res) => {
+  const s = settingsStmt.get();
+  const subscriptions = db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get().n;
+  res.json({ ...s, enabled: Boolean(s.enabled), subscriptions, pushReady });
+});
+
+app.put('/api/notification-settings', (req, res) => {
+  const { enabled, start_time: startTime, interval_minutes: interval } = req.body ?? {};
+  if (typeof enabled !== 'boolean') return badRequest(res, '알림 켜기 값이 올바르지 않습니다.');
+  if (typeof startTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) {
+    return badRequest(res, '시작 시간은 HH:MM 형식으로 입력해 주세요.');
+  }
+  if (!Number.isInteger(interval) || interval < 1 || interval > 1440) {
+    return badRequest(res, '간격은 1~1440분 사이로 입력해 주세요.');
+  }
+  db.prepare(`
+    UPDATE notification_settings
+    SET enabled = ?, start_time = ?, interval_minutes = ?, updated_at = datetime('now', 'localtime')
+    WHERE id = 1
+  `).run(enabled ? 1 : 0, startTime, interval);
+  lastSentAt = null; // 설정을 바꾸면 간격을 처음부터 다시 센다
+  res.status(204).end();
+});
+
+// 오늘 아직 안 한 할 일
+function undoneToday() {
+  return db.prepare(`
+    SELECT t.title FROM todos t
+    WHERE ((t.type = 'dated' AND t.due_date = :d)
+        OR (t.type = 'daily' AND substr(t.created_at, 1, 10) <= :d))
+      AND NOT EXISTS (SELECT 1 FROM completions c WHERE c.todo_id = t.id AND c.done_date = :d)
+    ORDER BY t.type, t.id
+  `).all({ d: localDate() }).map((r) => r.title);
+}
+
+// 등록된 모든 브라우저로 알림을 보낸다. 사라진 구독(404, 410)은 지운다.
+async function sendToAll(payload) {
+  const subs = db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions').all();
+  let sent = 0;
+  for (const s of subs) {
+    try {
+      await webpush.sendNotification(
+        { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+        JSON.stringify(payload),
+        { TTL: 60 * 30 },
+      );
+      sent += 1;
+    } catch (err) {
+      if (err.statusCode === 404 || err.statusCode === 410) {
+        db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(s.endpoint);
+      } else {
+        console.error('푸시 전송 실패:', err.statusCode ?? err.message);
+      }
+    }
+  }
+  return { sent, total: subs.length };
+}
+
+function reminderPayload(titles) {
+  const preview = titles.slice(0, 3).join(', ') + (titles.length > 3 ? ` 외 ${titles.length - 3}개` : '');
+  return { title: `오늘 안 한 일이 ${titles.length}개 남았어요`, body: preview, url: '/' };
+}
+
+// 테스트 알림: 설정과 상관없이 지금 바로 보낸다
+app.post('/api/push/test', requirePush, async (req, res) => {
+  const titles = undoneToday();
+  const payload = titles.length
+    ? reminderPayload(titles)
+    : { title: '테스트 알림', body: '오늘 할 일을 모두 끝냈어요.', url: '/' };
+  res.json(await sendToAll(payload));
+});
+
+// 스케줄러: 30초마다 확인해서, 조건이 맞으면 알림을 보낸다
+//   1) 알림이 켜져 있고  2) 지금이 시작 시간 이후이고
+//   3) 오늘 안 한 일이 있고  4) 마지막으로 보낸 뒤 간격만큼 지났으면
+let lastSentAt = null; // 마지막으로 보낸 시각 (서버를 다시 켜면 처음부터 센다)
+
+async function checkReminder(now = new Date()) {
+  if (!pushReady) return;
+  const s = settingsStmt.get();
+  if (!s.enabled) return;
+
+  const hhmm = now.toTimeString().slice(0, 5);
+  if (hhmm < s.start_time) return;
+
+  if (lastSentAt && localDate(lastSentAt) !== localDate(now)) lastSentAt = null; // 날짜가 바뀌면 초기화
+  if (lastSentAt && now - lastSentAt < s.interval_minutes * 60 * 1000) return;
+
+  const titles = undoneToday();
+  if (titles.length === 0) return;
+
+  lastSentAt = now;
+  const result = await sendToAll(reminderPayload(titles));
+  console.log(`[알림] ${hhmm} 남은 할 일 ${titles.length}개, ${result.sent}/${result.total}곳에 보냄`);
+}
+
+setInterval(() => checkReminder().catch((e) => console.error(e)), 30 * 1000);
 
 // ---------- 오류 처리 ----------
 app.use('/api', (req, res) => res.status(404).json({ error: '없는 API입니다.' }));

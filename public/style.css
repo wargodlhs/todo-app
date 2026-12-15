@@ -248,4 +248,21 @@ button.small.danger:hover {
 .editor { display: flex; flex-direction: column; gap: 8px; }
 .editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* ---------- 알림 설정 ---------- */
+#notify { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; }
+#notify summary { cursor: pointer; color: var(--text-2); }
+#notify summary:hover { color: var(--text-1); }
+#notify .hint { margin: 8px 0 12px; font-size: 13px; color: var(--text-2); }
+.notify-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.notify-row .status { flex: 1; color: var(--text-2); font-size: 13px; }
+#notify-form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#notify-form label { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
+#notify-form input[type="time"], #notify-form input[type="number"] {
+  padding: 6px 8px; font: inherit; font-size: 14px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius);
+}
+#notify-form input[type="number"] { width: 72px; }
+.notify-actions { display: flex; gap: 8px; margin-left: auto; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+
 [hidden] { display: none !important; }

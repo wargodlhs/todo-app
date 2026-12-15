@@ -453,4 +453,106 @@ $('#add-form').addEventListener('submit', async (e) => {
   await refresh();
 });
 
+// ---------- 알림 설정 ----------
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+// 공개 키(base64url)를 브라우저가 요구하는 바이트 배열로 바꾼다
+function urlBase64ToUint8Array(base64) {
+  const padded = (base64 + '='.repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+}
+
+async function currentSubscription() {
+  if (!pushSupported) return null;
+  const reg = await navigator.serviceWorker.getRegistration('/');
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+async function loadNotifySettings() {
+  const s = await api('GET', '/api/notification-settings');
+  $('#notify-enabled').checked = s.enabled;
+  $('#notify-start').value = s.start_time;
+  $('#notify-interval').value = s.interval_minutes;
+
+  const sub = await currentSubscription().catch(() => null);
+  let status;
+  if (!s.pushReady) status = '서버에 푸시 키가 없습니다 (.env 확인)';
+  else if (!pushSupported) status = '이 브라우저는 푸시 알림을 지원하지 않습니다';
+  else if (Notification.permission === 'denied') status = '알림 권한이 차단되어 있습니다 (브라우저 설정에서 허용)';
+  else if (sub) status = '알림 받는 중';
+  else status = '알림 받지 않음';
+  $('#push-status').textContent = status;
+
+  const canUse = s.pushReady && pushSupported && Notification.permission !== 'denied';
+  $('#push-subscribe').hidden = !canUse || Boolean(sub);
+  $('#push-unsubscribe').hidden = !sub;
+  $('#push-test').disabled = !s.pushReady || s.subscriptions === 0;
+}
+
+$('#push-subscribe').addEventListener('click', async () => {
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') throw new Error('알림 권한을 허용해야 받을 수 있습니다.');
+
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    const { publicKey } = await api('GET', '/api/push/public-key');
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey),
+    });
+    await api('POST', '/api/push/subscribe', sub.toJSON());
+    showInfo('이 브라우저에서 알림을 받습니다.');
+  } catch (e) {
+    showError(e.message);
+  }
+  await loadNotifySettings().catch((e) => showError(e.message));
+});
+
+$('#push-unsubscribe').addEventListener('click', async () => {
+  try {
+    const sub = await currentSubscription();
+    if (sub) {
+      await api('DELETE', '/api/push/subscribe', { endpoint: sub.endpoint });
+      await sub.unsubscribe();
+    }
+    showInfo('이 브라우저에서 알림을 받지 않습니다.');
+  } catch (e) {
+    showError(e.message);
+  }
+  await loadNotifySettings().catch((e) => showError(e.message));
+});
+
+$('#push-test').addEventListener('click', async () => {
+  try {
+    const { sent, total } = await api('POST', '/api/push/test');
+    showInfo(`테스트 알림을 ${total}곳 중 ${sent}곳에 보냈습니다.`);
+  } catch (e) {
+    showError(e.message);
+  }
+});
+
+$('#notify-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const interval = Number($('#notify-interval').value);
+  if (!$('#notify-start').value) return showError('시작 시간을 입력해 주세요.');
+  if (!Number.isInteger(interval) || interval < 1 || interval > 1440) {
+    return showError('간격은 1~1440분 사이로 입력해 주세요.');
+  }
+  try {
+    await api('PUT', '/api/notification-settings', {
+      enabled: $('#notify-enabled').checked,
+      start_time: $('#notify-start').value,
+      interval_minutes: interval,
+    });
+    showInfo($('#notify-enabled').checked
+      ? `알림을 켰습니다. ${$('#notify-start').value}부터 ${interval}분마다 확인합니다.`
+      : '알림을 껐습니다.');
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+loadNotifySettings().catch((e) => showError(e.message));
+
 setViewDate(state.date);
