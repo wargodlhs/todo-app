@@ -27,9 +27,10 @@ function userClient(accessToken) {
 }
 
 // ---------- 세션 저장소 (서버 메모리) ----------
-// sid → { userId, email, accessToken, refreshToken, expiresAt(초), refreshing }
+// sid → { userId, email, accessToken, refreshToken, expiresAt(초), loginAt(ms), refreshing }
 // 서버를 다시 켜면 비워지므로 다시 로그인해야 한다.
 const sessions = new Map();
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 로그인 후 7일이 지나면 다시 로그인 (쿠키 Max-Age 와 같음)
 
 function createSession(session) {
   const sid = crypto.randomBytes(32).toString('base64url');
@@ -39,15 +40,38 @@ function createSession(session) {
     accessToken: session.access_token,
     refreshToken: session.refresh_token,
     expiresAt: session.expires_at,
+    loginAt: Date.now(),
     refreshing: null,
   });
   return sid;
+}
+
+// Supabase 쪽에서도 이 세션의 토큰을 무효로 만든다 (refresh token 폐기)
+async function revokeTokens(accessToken) {
+  try {
+    const res = await fetch(`${URL_}/auth/v1/logout?scope=local`, {
+      method: 'POST',
+      headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` },
+    });
+    // 204 = 폐기됨. 이미 만료된 토큰이면 401/403 이 오는데, 그때는 쓸 수 없는 토큰이라 괜찮다.
+    if (!res.ok && res.status !== 401 && res.status !== 403) console.error('Supabase 로그아웃 실패:', res.status);
+  } catch (err) {
+    console.error('Supabase 로그아웃 실패:', err.message);
+  }
+}
+
+function isExpired(s) {
+  return Date.now() - s.loginAt > SESSION_MAX_AGE_MS;
 }
 
 // 만료 1분 전이면 토큰을 갱신한다. 동시에 여러 요청이 와도 갱신은 한 번만 한다.
 async function freshSession(sid) {
   const s = sessions.get(sid);
   if (!s) return null;
+  if (isExpired(s)) {
+    await deleteSession(sid);
+    return null;
+  }
   if (s.expiresAt - 60 > Date.now() / 1000) return s;
 
   if (!s.refreshing) {
@@ -67,9 +91,18 @@ async function freshSession(sid) {
   return s.refreshing;
 }
 
-function deleteSession(sid) {
+// 로그아웃: 서버 메모리에서 지우고, Supabase 쪽 토큰도 폐기한다
+async function deleteSession(sid) {
+  const s = sessions.get(sid);
+  if (!s) return;
   sessions.delete(sid);
+  await revokeTokens(s.accessToken);
 }
+
+// 1시간마다 7일이 지난 세션을 정리한다 (메모리가 계속 늘지 않게)
+setInterval(() => {
+  for (const [sid, s] of sessions) if (isExpired(s)) deleteSession(sid);
+}, 60 * 60 * 1000).unref();
 
 // 알림 스케줄러용: 사용자마다 가장 최근 세션 번호 하나
 function sessionIdsByUser() {

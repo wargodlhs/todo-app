@@ -21,6 +21,28 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const COOKIE = 'sid';
 
+// ---------- 보안 헤더 ----------
+app.disable('x-powered-by'); // 서버 종류(Express)를 알리지 않는다
+app.use((req, res, next) => {
+  // CSP: 이 서버의 파일만 불러오고, 다른 사이트의 스크립트나 인라인 스크립트는 실행하지 않는다
+  res.setHeader('Content-Security-Policy', [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'", // 다른 사이트가 이 앱을 iframe 으로 띄우지 못한다 (클릭재킹 방지)
+  ].join('; '));
+  res.setHeader('X-Frame-Options', 'DENY');           // 오래된 브라우저용 iframe 차단
+  res.setHeader('X-Content-Type-Options', 'nosniff'); // 파일 종류를 추측해서 실행하지 않게
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
 app.use(express.json({ limit: '10kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -164,9 +186,9 @@ app.post('/api/auth/login', async (req, res) => {
   res.json(await startSession(res, data.session));
 });
 
-app.post('/api/auth/logout', (req, res) => {
+app.post('/api/auth/logout', async (req, res) => {
   const sid = readCookie(req, COOKIE);
-  if (sid) deleteSession(sid);
+  if (sid) await deleteSession(sid);
   clearSessionCookie(res);
   res.status(204).end();
 });
@@ -336,14 +358,30 @@ app.get('/api/push/public-key', requirePush, (req, res) => {
   res.json({ publicKey: process.env.VAPID_PUBLIC_KEY });
 });
 
+// 브라우저 회사의 푸시 서버 주소만 허용한다.
+// 아무 주소나 받으면, 서버가 그 주소로 요청을 보내게 만들 수 있다(SSRF).
+const PUSH_HOSTS = [
+  'fcm.googleapis.com',               // Chrome, Edge(일부), Android
+  'updates.push.services.mozilla.com', // Firefox
+  'web.push.apple.com',               // Safari
+];
+const PUSH_HOST_SUFFIXES = ['.notify.windows.com', '.push.apple.com']; // Edge(WNS), Apple
+
+function isAllowedPushEndpoint(endpoint) {
+  let url;
+  try { url = new URL(endpoint); } catch { return false; }
+  if (url.protocol !== 'https:' || url.port !== '' || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  return PUSH_HOSTS.includes(host) || PUSH_HOST_SUFFIXES.some((s) => host.endsWith(s));
+}
+
 function validateSubscription(body) {
   const endpoint = body?.endpoint;
   const p256dh = body?.keys?.p256dh;
   const auth = body?.keys?.auth;
   const b64url = /^[A-Za-z0-9_-]+={0,2}$/;
-  let url;
-  try { url = new URL(endpoint); } catch { url = null; }
-  check(url && url.protocol === 'https:' && endpoint.length <= 1000, '구독 정보가 올바르지 않습니다.');
+  check(typeof endpoint === 'string' && endpoint.length <= 1000 && isAllowedPushEndpoint(endpoint),
+    '지원하지 않는 푸시 주소입니다.');
   check(typeof p256dh === 'string' && typeof auth === 'string' && b64url.test(p256dh) && b64url.test(auth)
     && p256dh.length <= 200 && auth.length <= 100, '구독 정보가 올바르지 않습니다.');
   return { endpoint, p256dh, auth };
@@ -393,6 +431,8 @@ async function sendToUser(sb, payload) {
   const subs = unwrap(await sb.from('push_subscriptions').select('endpoint, p256dh, auth'));
   let sent = 0;
   for (const s of subs) {
+    // 저장된 주소도 보내기 직전에 한 번 더 확인한다 (예전에 저장된 주소 대비)
+    if (!isAllowedPushEndpoint(s.endpoint)) continue;
     try {
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
