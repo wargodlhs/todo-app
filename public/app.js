@@ -13,7 +13,18 @@ function shiftDate(dateStr, days) {
   return localDate(d);
 }
 
-const state = { date: localDate() };
+// "운동, 건강" → ['운동', '건강']
+function parseTags(text) {
+  return text.split(',').map((t) => t.trim()).filter(Boolean);
+}
+
+function el(tag, props = {}, children = []) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+const state = { date: localDate(), tag: null, editingId: null };
 
 async function api(method, url, body) {
   const res = await fetch(url, {
@@ -32,9 +43,18 @@ function showError(message) {
   $('#error').textContent = message || '';
 }
 
+async function refresh() {
+  try {
+    await Promise.all([loadTags(), loadTodos()]);
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
 // ---------- 날짜 이동 ----------
 function setViewDate(date) {
   state.date = date;
+  state.editingId = null;
   $('#view-date').value = date;
   $('#due-date').value = date; // 새 특정일 할 일의 기본 날짜 = 보고 있는 날짜
 
@@ -43,7 +63,7 @@ function setViewDate(date) {
     year: 'numeric', month: 'long', day: 'numeric', weekday: 'long',
   });
   $('#view-label').textContent = date === today ? `${label} (오늘)` : label;
-  loadTodos().catch((e) => showError(e.message));
+  refresh();
 }
 
 $('#prev-day').addEventListener('click', () => setViewDate(shiftDate(state.date, -1)));
@@ -53,37 +73,144 @@ $('#view-date').addEventListener('change', (e) => {
   if (e.target.value) setViewDate(e.target.value);
 });
 
+// ---------- 태그 막대 (거르기, 삭제) ----------
+async function loadTags() {
+  const tags = await api('GET', '/api/tags');
+  if (state.tag && !tags.some((t) => t.id === state.tag)) state.tag = null;
+
+  const bar = $('#tag-bar');
+  bar.replaceChildren();
+  if (tags.length === 0) return;
+
+  const chip = (label, id) => {
+    const b = el('button', { type: 'button', className: 'chip', textContent: label });
+    b.classList.toggle('active', state.tag === id);
+    b.addEventListener('click', () => { state.tag = id; refresh(); });
+    return b;
+  };
+
+  bar.append(chip('전체', null));
+  for (const t of tags) bar.append(chip(`${t.name} ${t.count}`, t.id));
+
+  if (state.tag) {
+    const selected = tags.find((t) => t.id === state.tag);
+    const del = el('button', { type: 'button', className: 'chip danger', textContent: '이 태그 삭제' });
+    del.addEventListener('click', () => removeTag(selected));
+    bar.append(del);
+  }
+}
+
+async function removeTag(tag) {
+  if (!confirm(`'${tag.name}' 태그를 삭제할까요? 할 일은 남고 태그만 떨어집니다.`)) return;
+  try {
+    await api('DELETE', `/api/tags/${tag.id}`);
+    state.tag = null;
+    showError();
+  } catch (e) {
+    showError(e.message);
+  }
+  await refresh();
+}
+
 // ---------- 목록 ----------
 async function loadTodos() {
-  const todos = await api('GET', `/api/todos?date=${state.date}`);
+  const query = new URLSearchParams({ date: state.date });
+  if (state.tag) query.set('tag', state.tag);
+  const todos = await api('GET', `/api/todos?${query}`);
+
   const list = $('#list');
   list.replaceChildren();
-
   for (const todo of todos) {
-    const li = document.createElement('li');
-    li.classList.toggle('done', todo.done);
-
-    const check = document.createElement('input');
-    check.type = 'checkbox';
-    check.checked = todo.done;
-    check.addEventListener('change', () => toggleDone(todo.id, check.checked));
-
-    const badge = document.createElement('small');
-    badge.className = `badge ${todo.type}`;
-    badge.textContent = todo.type === 'daily' ? '매일' : '특정일';
-
-    const title = document.createElement('span');
-    title.textContent = todo.title; // textContent라서 입력한 HTML이 실행되지 않는다
-
-    const del = document.createElement('button');
-    del.className = 'delete';
-    del.textContent = '삭제';
-    del.addEventListener('click', () => removeTodo(todo));
-
-    li.append(check, badge, title, del);
-    list.append(li);
+    list.append(todo.id === state.editingId ? renderEditor(todo) : renderItem(todo));
   }
   $('#empty').hidden = todos.length > 0;
+}
+
+function renderItem(todo) {
+  const li = el('li');
+  li.classList.toggle('done', todo.done);
+
+  const check = el('input', { type: 'checkbox', checked: todo.done });
+  check.addEventListener('change', () => toggleDone(todo.id, check.checked));
+
+  const badge = el('small', {
+    className: `badge ${todo.type}`,
+    textContent: todo.type === 'daily' ? '매일' : '특정일',
+  });
+
+  // textContent라서 입력한 HTML이 실행되지 않는다
+  const body = el('div', { className: 'body' }, [el('span', { textContent: todo.title })]);
+  if (todo.tags.length) {
+    body.append(el('div', { className: 'tags' },
+      todo.tags.map((t) => el('small', { className: 'tag', textContent: `#${t.name}` }))));
+  }
+
+  const edit = el('button', { className: 'small', textContent: '수정' });
+  edit.addEventListener('click', () => { state.editingId = todo.id; loadTodos(); });
+
+  const del = el('button', { className: 'small', textContent: '삭제' });
+  del.addEventListener('click', () => removeTodo(todo));
+
+  li.append(check, badge, body, edit, del);
+  return li;
+}
+
+// 수정 모드: 제목, 종류(매일/특정일), 날짜, 태그를 바꾼다
+function renderEditor(todo) {
+  const name = `edit-type-${todo.id}`;
+  const title = el('input', { type: 'text', value: todo.title, maxLength: 200 });
+  const daily = el('input', { type: 'radio', name, value: 'daily', checked: todo.type === 'daily' });
+  const dated = el('input', { type: 'radio', name, value: 'dated', checked: todo.type === 'dated' });
+  const date = el('input', { type: 'date', value: todo.due_date ?? state.date, hidden: todo.type === 'daily' });
+  const tags = el('input', {
+    type: 'text', value: todo.tags.map((t) => t.name).join(', '), placeholder: '태그 (쉼표로 구분)',
+  });
+  [daily, dated].forEach((r) => r.addEventListener('change', () => { date.hidden = daily.checked; }));
+
+  const save = el('button', { type: 'submit', textContent: '저장' });
+  const cancel = el('button', { type: 'button', className: 'small', textContent: '취소' });
+  cancel.addEventListener('click', () => { state.editingId = null; loadTodos(); });
+
+  const form = el('form', { className: 'editor' }, [
+    title,
+    el('div', { className: 'add-options' }, [
+      el('label', {}, [dated, ' 특정일']),
+      el('label', {}, [daily, ' 매일']),
+      date,
+    ]),
+    tags,
+    el('div', { className: 'editor-actions' }, [cancel, save]),
+  ]);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const type = daily.checked ? 'daily' : 'dated';
+    const dueDate = type === 'dated' ? date.value : null;
+    if (!title.value.trim()) return showError('할 일을 입력해 주세요.');
+    if (type === 'dated' && !dueDate) return showError('날짜를 골라 주세요.');
+
+    // 종류나 날짜가 바뀌면 새 규칙에 맞지 않는 완료 기록이 지워지므로 먼저 묻는다
+    const scheduleChanged = type !== todo.type || dueDate !== todo.due_date;
+    if (scheduleChanged && !confirm('종류나 날짜를 바꾸면 새 규칙에 맞지 않는 완료 기록이 지워집니다. 저장할까요?')) {
+      return;
+    }
+
+    try {
+      const result = await api('PUT', `/api/todos/${todo.id}`, {
+        title: title.value, type, due_date: dueDate ?? undefined, tags: parseTags(tags.value),
+      });
+      state.editingId = null;
+      showError(result.removedCompletions
+        ? `저장했습니다. 맞지 않는 완료 기록 ${result.removedCompletions}개를 지웠습니다.` : '');
+    } catch (err) {
+      showError(err.message);
+    }
+    await refresh();
+  });
+
+  const li = el('li', { className: 'editing' }, [form]);
+  setTimeout(() => title.focus());
+  return li;
 }
 
 async function toggleDone(id, done) {
@@ -107,7 +234,7 @@ async function removeTodo(todo) {
   } catch (e) {
     showError(e.message);
   }
-  await loadTodos();
+  await refresh();
 }
 
 // ---------- 추가 ----------
@@ -136,13 +263,15 @@ $('#add-form').addEventListener('submit', async (e) => {
       title,
       type,
       due_date: type === 'dated' ? dueDate : undefined,
+      tags: parseTags($('#tags').value),
     });
     input.value = '';
+    $('#tags').value = '';
     showError();
-    await loadTodos();
   } catch (err) {
     showError(err.message);
   }
+  await refresh();
 });
 
 setViewDate(state.date);

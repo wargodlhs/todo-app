@@ -27,8 +27,11 @@
         <input type="date" id="due-date" aria-label="할 날짜">
         <button type="submit">추가</button>
       </div>
+      <input id="tags" type="text" placeholder="태그 (쉼표로 구분, 예: 운동, 건강)" autocomplete="off">
     </form>
     <p id="error" role="alert"></p>
+
+    <div id="tag-bar" aria-label="태그로 거르기"></div>
 
     <ul id="list"></ul>
     <p id="empty">이 날짜에 할 일이 없습니다.</p>
