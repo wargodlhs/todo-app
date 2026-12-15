@@ -53,3 +53,19 @@ button {
 #list .delete { padding: 4px 10px; font-size: 13px; background: #e7e5e4; color: #44403c; }
 
 #empty { color: #a8a29e; text-align: center; }
+
+#date-nav { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+#date-nav input { padding: 6px 8px; font-size: 14px; border: 1px solid #d6d3d1; border-radius: 8px; }
+button.ghost { padding: 6px 10px; font-size: 14px; background: #f5f5f4; color: #44403c; border: 1px solid #e7e5e4; }
+
+#add-form { flex-direction: column; }
+.add-options { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.add-options label { font-size: 14px; display: flex; align-items: center; gap: 4px; }
+.add-options input[type="date"] { padding: 6px 8px; font-size: 14px; border: 1px solid #d6d3d1; border-radius: 8px; }
+.add-options button { margin-left: auto; }
+
+.badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
+.badge.daily { background: #e0f2fe; color: #075985; }
+.badge.dated { background: #f5f5f4; color: #57534e; }
+
+[hidden] { display: none !important; }

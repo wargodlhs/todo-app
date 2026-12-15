@@ -60,10 +60,20 @@ app.post('/api/todos', (req, res) => {
   if (title.length < 1 || title.length > 200) {
     return badRequest(res, '할 일은 1~200자로 입력해 주세요.');
   }
-  // 4-2 단계: 종류 선택이 아직 없으므로 오늘 날짜의 특정일 할 일로 만든다
+
+  const { type } = req.body;
+  if (type !== 'daily' && type !== 'dated') {
+    return badRequest(res, '종류는 매일 또는 특정일 중에서 골라 주세요.');
+  }
+  // 특정일 할 일은 날짜가 꼭 있어야 하고, 매일 하는 일은 날짜를 저장하지 않는다
+  const dueDate = type === 'dated' ? req.body.due_date : null;
+  if (type === 'dated' && !isValidDate(dueDate)) {
+    return badRequest(res, '특정일 할 일은 날짜를 골라 주세요.');
+  }
+
   const result = db.prepare(
-    `INSERT INTO todos (title, type, due_date) VALUES (?, 'dated', ?)`
-  ).run(title, localDate());
+    'INSERT INTO todos (title, type, due_date) VALUES (?, ?, ?)'
+  ).run(title, type, dueDate);
 
   res.status(201).json({ id: Number(result.lastInsertRowid) });
 });
@@ -76,8 +86,18 @@ app.put('/api/todos/:id/done', (req, res) => {
   if (!isValidDate(date)) return badRequest(res, '날짜 형식이 올바르지 않습니다.');
   if (typeof done !== 'boolean') return badRequest(res, '완료 여부가 올바르지 않습니다.');
 
-  const todo = db.prepare('SELECT id FROM todos WHERE id = ?').get(id);
+  const todo = db.prepare(
+    'SELECT id, type, due_date, substr(created_at, 1, 10) AS created_date FROM todos WHERE id = ?'
+  ).get(id);
   if (!todo) return res.status(404).json({ error: '할 일을 찾을 수 없습니다.' });
+
+  // 완료 기록은 그 할 일이 보이는 날짜에만 남길 수 있다
+  if (todo.type === 'dated' && date !== todo.due_date) {
+    return badRequest(res, '특정일 할 일은 그 날짜에만 완료 표시할 수 있습니다.');
+  }
+  if (todo.type === 'daily' && (date < todo.created_date || date > localDate())) {
+    return badRequest(res, '매일 하는 일은 만든 날부터 오늘까지만 완료 표시할 수 있습니다.');
+  }
 
   if (done) {
     db.prepare('INSERT OR IGNORE INTO completions (todo_id, done_date) VALUES (?, ?)').run(id, date);
