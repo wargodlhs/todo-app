@@ -6,6 +6,45 @@
 - DB 설계: [DB_DESIGN.md](DB_DESIGN.md) (SQLite 시절 설계), [supabase/schema.sql](supabase/schema.sql) (현재 표, RLS, 함수)
 - 로컬 SQLite 버전: Git 태그 `v1-sqlite`
 
+## 확인 기록
+
+- **로컬 저장**: 로컬에서 일정을 만들고 수정과 완료까지 한 뒤, 서버를 껐다 켜도 정보가 그대로 있음.
+- **Supabase 저장**: Supabase에서 서버를 재시작하고 다시 로그인해서 보니 데이터가 그대로 저장되어 있음을 확인.
+- **클라우드 전환**: Supabase 프로젝트를 만들고 SQL Editor에서 `schema.sql`을 실행함. 처음에는 시킨 대로 했는데 안 되어서 보니 권한 허용이 안 되어 있는 것을 확인하고 수정 후 정상적으로 생성되는 것을 봄.
+- **RLS**: 다른 계정에서 로그인하니 기존 로그인으로 저장했던 정보들이 나오지 않음.
+
+## 작동 화면
+
+계정 이메일은 캡처에서 가렸습니다.
+
+### 로컬 SQLite 버전 (태그 `v1-sqlite`)
+
+| 추가 | 완료 표시 | 서버를 껐다 켠 뒤에도 남음 |
+|---|---|---|
+| ![추가](screenshots/1-local/03-추가-결과.jpg) | ![완료](screenshots/1-local/04-완료-표시.jpg) | ![재시작 후](screenshots/1-local/10-서버-재시작-후에도-남음.jpg) |
+
+| 삭제 전 | 삭제 후 | 검색 |
+|---|---|---|
+| ![삭제 전](screenshots/1-local/05-삭제-전.jpg) | ![삭제 후](screenshots/1-local/06-삭제-후.jpg) | ![검색](screenshots/1-local/07-검색.jpg) |
+
+나머지: [첫 화면](screenshots/1-local/01-첫화면.jpg), [추가 입력](screenshots/1-local/02-추가-입력.jpg), [태그 거르기](screenshots/1-local/08-태그-거르기.jpg), [다른 날짜 보기](screenshots/1-local/09-다른-날짜-보기.jpg)
+
+### Supabase 버전
+
+| 추가 | 완료 표시 | 서버를 껐다 켜고 다시 로그인해도 남음 |
+|---|---|---|
+| ![추가](screenshots/2-supabase/03-추가.jpg) | ![완료](screenshots/2-supabase/04-완료-표시.jpg) | ![재시작 후](screenshots/2-supabase/05-서버-재시작-후에도-남음.jpg) |
+
+| 삭제 | 다른 계정에는 안 보임 (RLS) | 로그인 화면 |
+|---|---|---|
+| ![삭제](screenshots/2-supabase/06-삭제.jpg) | ![RLS](screenshots/2-supabase/08-다른-계정에는-안-보임-RLS.jpg) | ![로그인](screenshots/2-supabase/01-로그인-화면.jpg) |
+
+로그인하지 않고 API를 직접 요청하면 막힘:
+
+![로그인 없이 요청](screenshots/2-supabase/09-로그인-없이-API-요청하면-차단.png)
+
+나머지: [로그인 후 목록](screenshots/2-supabase/02-로그인-후-목록.jpg), [검색](screenshots/2-supabase/07-검색.jpg)
+
 ## 기능
 
 - 할 일 추가, 목록, 완료 표시, 삭제, 수정
